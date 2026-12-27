@@ -40,6 +40,20 @@ updates:
       - "javascript"
     commit-message:
       prefix: "deps(npm)"
+    # vitest and its @vitest/* packages peer-depend on each other's exact
+    # version, so a bump to only one of them cannot install. A group covers
+    # version updates only unless told otherwise, hence the second entry.
+    groups:
+      vitest:
+        applies-to: version-updates
+        patterns:
+          - "vitest"
+          - "@vitest/*"
+      vitest-security:
+        applies-to: security-updates
+        patterns:
+          - "vitest"
+          - "@vitest/*"
 
   # GitHub Actions: tracks pinned action versions referenced from any
   # .github/workflows/*.yml (today: ci.yml). Dependabot opens a PR when a
@@ -58,3 +72,14 @@ updates:
       - "github-actions"
     commit-message:
       prefix: "deps(actions)"
+    # codeql-action's analyze step rejects a database configured by a
+    # different version of its init step, so every sub-action moves together.
+    groups:
+      codeql-action:
+        applies-to: version-updates
+        patterns:
+          - "github/codeql-action*"
+      codeql-action-security:
+        applies-to: security-updates
+        patterns:
+          - "github/codeql-action*"
