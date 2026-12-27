@@ -8,12 +8,15 @@ message means the remote-tag check let the release through.
 
 import os
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
 SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "release.sh"
 PASSED_TAG_CHECK = "Working tree has uncommitted changes"
+
+RunRelease = Callable[[str], subprocess.CompletedProcess[str]]
 
 GIT_STUB = """#!/usr/bin/env bash
 case "$1 $2" in
@@ -27,7 +30,7 @@ esac
 
 
 @pytest.fixture
-def run_release(tmp_path):
+def run_release(tmp_path: Path) -> RunRelease:
     def _run(ls_remote: str) -> subprocess.CompletedProcess[str]:
         stub = tmp_path / "git"
         stub.write_text(GIT_STUB.format(ls_remote=ls_remote))
@@ -46,7 +49,7 @@ def run_release(tmp_path):
     return _run
 
 
-def test_existing_remote_tag_is_detected_when_more_output_follows(run_release):
+def test_existing_remote_tag_is_detected_when_more_output_follows(run_release: RunRelease) -> None:
     # Enough output after the match to overflow the pipe buffer, so git is
     # still writing when a reader that stops at the first match goes away.
     result = run_release(
@@ -56,18 +59,18 @@ def test_existing_remote_tag_is_detected_when_more_output_follows(run_release):
     assert result.returncode == 1
 
 
-def test_remote_lookup_failure_aborts_the_release(run_release):
+def test_remote_lookup_failure_aborts_the_release(run_release: RunRelease) -> None:
     result = run_release("echo 'fatal: unable to access remote' >&2; exit 128")
     assert result.returncode != 0
     assert PASSED_TAG_CHECK not in result.stderr
 
 
-def test_peeled_remote_tag_is_detected(run_release):
+def test_peeled_remote_tag_is_detected(run_release: RunRelease) -> None:
     result = run_release("echo 'abc refs/tags/v1.2.3^{}'")
     assert "already exists on origin" in result.stderr
 
 
 @pytest.mark.parametrize("remote", ["true", "echo 'abc refs/tags/v1.2.30'"])
-def test_absent_remote_tag_passes_the_check(run_release, remote):
+def test_absent_remote_tag_passes_the_check(run_release: RunRelease, remote: str) -> None:
     result = run_release(remote)
     assert PASSED_TAG_CHECK in result.stderr
