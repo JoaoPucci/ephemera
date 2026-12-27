@@ -11,7 +11,7 @@
 
 -r requirements.in
 
-pytest>=8.0
+pytest>=9.1.1
 pytest-cov>=6.0
 # hypothesis powers property-based tests in tests/test_crypto.py and
 # tests/test_validation.py -- the framework generates random inputs to
@@ -19,7 +19,7 @@ pytest-cov>=6.0
 # against a hand-picked example. Catches edge cases that human/AI-
 # written example tests miss, particularly on cryptographic round-
 # trips and size-cap boundaries.
-hypothesis>=6.152.9
+hypothesis>=6.157.0
 # radon is the cyclomatic-complexity meter used by
 # scripts/crap_report.py in CI. Pinned only as a floor; the report is
 # informational and a minor bump won't change rank order in practice.
@@ -41,7 +41,9 @@ radon>=6.0
 # crypto.py in 90 seconds; 71/85 on validation.py.
 cosmic-ray>=8.4
 httpx>=0.27
-pip-tools>=7.4
+# pip-tools uses pip internals, so it has to move with pip: pip 26.2
+# support arrived in 7.6.1, and 7.5.3 breaks under it.
+pip-tools>=7.6.2
 # mypy runs in CI under .github/workflows/lint.yml as a separate
 # `mypy` job (parallel to ruff / biome). Strategy is the per-module
 # ratchet documented in pyproject.toml's `[tool.mypy]` block: the
@@ -49,4 +51,4 @@ pip-tools>=7.4
 # `ignore_errors = true`, and subsequent PRs remove modules from the
 # overrides list as their type debt is cleaned up. When the list is
 # empty we flip to global strict mode.
-mypy>=2.1.0
+mypy>=2.3.0
