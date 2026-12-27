@@ -34,7 +34,11 @@ if git rev-parse --verify --quiet "refs/tags/$version" >/dev/null; then
   echo "Tag $version already exists locally." >&2
   exit 1
 fi
-if git ls-remote --tags origin | grep -qE "refs/tags/$version($|\^\{\})"; then
+# Captured first rather than piped into grep -q: under pipefail, grep exiting
+# at the first match can kill git with SIGPIPE and make an existing tag look
+# absent. A failed lookup now also aborts via set -e.
+remote_tags="$(git ls-remote --tags origin)"
+if grep -qE "refs/tags/$version($|\^\{\})" <<<"$remote_tags"; then
   echo "Tag $version already exists on origin." >&2
   exit 1
 fi

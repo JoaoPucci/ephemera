@@ -137,7 +137,7 @@ fi
 echo "==> Polling $HEALTHZ_URL"
 for _ in $(seq 1 "$HEALTHZ_MAX_RETRIES"); do
   body=$(curl -sf --max-time 3 "$HEALTHZ_URL" || true)
-  if [[ -n "$body" ]] && echo "$body" | grep -Fq '"ok":true'; then
+  if [[ -n "$body" ]] && grep -Fq '"ok":true' <<<"$body"; then
     echo "==> Healthz OK"
     logger -t ephemera-deploy "deployed $TAG at $(date -Is)"
     echo "==> Deploy of $TAG complete"
