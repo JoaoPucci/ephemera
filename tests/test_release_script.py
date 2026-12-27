@@ -49,7 +49,9 @@ def run_release(tmp_path: Path) -> RunRelease:
     return _run
 
 
-def test_existing_remote_tag_is_detected_when_more_output_follows(run_release: RunRelease) -> None:
+def test_existing_remote_tag_is_detected_when_more_output_follows(
+    run_release: RunRelease,
+) -> None:
     # Enough output after the match to overflow the pipe buffer, so git is
     # still writing when a reader that stops at the first match goes away.
     result = run_release(
@@ -71,6 +73,8 @@ def test_peeled_remote_tag_is_detected(run_release: RunRelease) -> None:
 
 
 @pytest.mark.parametrize("remote", ["true", "echo 'abc refs/tags/v1.2.30'"])
-def test_absent_remote_tag_passes_the_check(run_release: RunRelease, remote: str) -> None:
+def test_absent_remote_tag_passes_the_check(
+    run_release: RunRelease, remote: str
+) -> None:
     result = run_release(remote)
     assert PASSED_TAG_CHECK in result.stderr
