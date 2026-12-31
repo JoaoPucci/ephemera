@@ -52,7 +52,7 @@ jobs:
       # check. Dependabot's github-actions ecosystem config bumps these
       # when new releases ship (SHA + version both update in the PR).
       - name: Checkout code
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Per Scorecard's Token-Permissions guidance: don't leave the
           # checkout's git credentials around for later steps to pick up.
