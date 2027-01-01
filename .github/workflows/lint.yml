@@ -31,16 +31,17 @@ concurrency:
 
 permissions:
   contents: read
-  # actionlint via reviewdog uses reporter: github-check below, which
-  # writes a separate check run. With `permissions:` declared, every
-  # unspecified scope defaults to `none`, so `checks: write` has to be
-  # named explicitly for the step to be able to post.
-  checks: write
 
 jobs:
   lint:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # actionlint via reviewdog uses reporter: github-check below, which
+    # writes a separate check run. A job-level block replaces the workflow
+    # one and unspecified scopes default to `none`, so both are named.
+    permissions:
+      contents: read
+      checks: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 

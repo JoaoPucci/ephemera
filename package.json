@@ -26,6 +26,9 @@
     "@stryker-mutator/core": {
       "minimatch": "^11.0.25"
     },
+    "@stryker-mutator/instrumenter": {
+      "semver@~7.7.0": "^7.8.6"
+    },
     "typed-rest-client": {
       "qs": "^6.16.1"
     }
