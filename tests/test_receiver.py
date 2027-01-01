@@ -264,6 +264,12 @@ def test_reveal_without_passphrase_when_required_rejected(
         headers={"Origin": "http://testserver"},
     )
     assert r.status_code == 401
+    assert r.json()["detail"]["code"] == "passphrase_required"
+    from app import models
+
+    row = models.get_by_token(token)
+    assert row is not None
+    assert row["attempts"] == 0
 
 
 def test_reveal_with_wrong_passphrase_returns_401_and_increments(
@@ -321,6 +327,94 @@ def test_reveal_burns_secret_after_too_many_failed_passphrase_attempts(
         headers={"Origin": "http://testserver"},
     )
     assert r.status_code in (404, 410)
+
+
+@pytest.mark.parametrize(
+    "bad_key",
+    ["!!!not-base64@@@", "AAAAAAAAAAA", "AAAAAAAAAAAAAAAAAAAAAA"],
+    ids=["malformed", "wrong-length", "wrong-half"],
+)
+def test_wrong_key_does_not_use_up_passphrase_attempts(
+    client: TestClient, auth_headers: dict[str, str], bad_key: str
+) -> None:
+    """Without the link's key no passphrase can open the secret, so a wrong
+    passphrase sent with a wrong key must not count towards burning it."""
+    from app import models
+
+    secret = _create_text_secret(client, auth_headers, passphrase="correct")
+    token, client_half = _token_and_client_half(secret["url"])
+    url = f"/s/{token}/reveal"
+    headers = {"Origin": "http://testserver"}
+    for _ in range(6):  # one past the burn threshold
+        r = client.post(
+            url, json={"key": bad_key, "passphrase": "wrong"}, headers=headers
+        )
+        assert r.status_code == 400
+    row = models.get_by_token(token)
+    assert row is not None
+    assert row["attempts"] == 0
+
+    r = client.post(
+        url, json={"key": client_half, "passphrase": "correct"}, headers=headers
+    )
+    assert r.status_code == 200
+
+
+@pytest.mark.parametrize("payload", [_LEGACY_TEXT, _LEGACY_PNG], ids=["text", "image"])
+def test_wrong_key_does_not_use_up_attempts_on_a_legacy_secret(
+    client: TestClient,
+    provisioned_user: dict[str, Any],
+    payload: tuple[str, str | None, bytes, int],
+) -> None:
+    """Here the wrong key decrypts, so only the content check can stop it from
+    reaching the passphrase counter."""
+    import bcrypt
+
+    from app import crypto, models
+
+    content_type, mime_type, ciphertext, wrong = payload
+    created = models.create_secret(
+        user_id=provisioned_user["id"],
+        content_type=content_type,
+        mime_type=mime_type,
+        ciphertext=ciphertext,
+        server_key=_LEGACY_SERVER_HALF,
+        passphrase_hash=bcrypt.hashpw(b"correct", bcrypt.gensalt(rounds=4)).decode(),
+        track=False,
+        expires_in=3600,
+    )
+    url = f"/s/{created['token']}/reveal"
+    headers = {"Origin": "http://testserver"}
+    bad_key = crypto.encode_half(wrong.to_bytes(16, "big"))
+    for passphrase in ["wrong"] * 6 + ["correct"]:
+        r = client.post(
+            url, json={"key": bad_key, "passphrase": passphrase}, headers=headers
+        )
+        assert r.status_code == 400
+    row = models.get_by_token(created["token"])
+    assert row is not None
+    assert row["attempts"] == 0
+
+    key = crypto.encode_half(_LEGACY_CLIENT_HALF)
+    r = client.post(url, json={"key": key, "passphrase": "correct"}, headers=headers)
+    assert r.status_code == 200
+
+
+def test_wrong_key_response_does_not_reveal_whether_passphrase_is_right(
+    client: TestClient, auth_headers: dict[str, str]
+) -> None:
+    secret = _create_text_secret(client, auth_headers, passphrase="correct")
+    token, _ = _token_and_client_half(secret["url"])
+    responses = [
+        client.post(
+            f"/s/{token}/reveal",
+            json={"key": "AAAAAAAAAAAAAAAAAAAAAA", "passphrase": passphrase},
+            headers={"Origin": "http://testserver"},
+        )
+        for passphrase in ("correct", "wrong")
+    ]
+    assert responses[0].status_code == responses[1].status_code == 400
+    assert responses[0].json() == responses[1].json()
 
 
 def test_reveal_returns_image_as_base64(

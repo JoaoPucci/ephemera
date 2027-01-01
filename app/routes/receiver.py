@@ -90,9 +90,30 @@ def reveal(
     if row is None:
         raise _gone()
 
+    if row["passphrase"] is not None and not body.passphrase:
+        raise http_error(401, "passphrase_required")
+
+    # The key comes before the passphrase: without it no passphrase can open
+    # the secret, so a wrong key must not use up attempts and burn the row.
+    try:
+        client_half = crypto.decode_half(body.key)
+    except Exception:
+        raise http_error(400, "malformed_key") from None
+
+    if len(client_half) != 16:
+        raise http_error(400, "invalid_key_length")
+
+    try:
+        full_key = crypto.reconstruct_key(row["server_key"], client_half)
+        plaintext = crypto.decrypt(row["ciphertext"], full_key)
+    except (crypto.DecryptionError, ValueError):
+        raise http_error(400, "decryption_failed") from None
+
+    # Must precede the consume below: a wrong key may not destroy the secret.
+    if not _is_stored_content(row, plaintext):
+        raise http_error(400, "decryption_failed")
+
     if row["passphrase"] is not None:
-        if not body.passphrase:
-            raise http_error(401, "passphrase_required")
         import bcrypt
 
         # Defense-in-depth length check before bcrypt: Pydantic's
@@ -104,8 +125,9 @@ def reveal(
         # indistinguishable -- per invariant: receiver auth surface MUST NOT
         # differentiate "your input was malformed" from "your input was
         # wrong".
-        if len(body.passphrase) > 200 or not bcrypt.checkpw(
-            body.passphrase.encode(), row["passphrase"].encode()
+        passphrase = body.passphrase or ""
+        if len(passphrase) > 200 or not bcrypt.checkpw(
+            passphrase.encode(), row["passphrase"].encode()
         ):
             # Receiver-side audit events: secret_id + the attempts counter
             # is the abuse-detection signal. The receiver's IP is
@@ -135,24 +157,6 @@ def reveal(
                 )
                 raise http_error(410, "too_many_attempts_burned")
             raise http_error(401, "wrong_passphrase")
-
-    try:
-        client_half = crypto.decode_half(body.key)
-    except Exception:
-        raise http_error(400, "malformed_key") from None
-
-    if len(client_half) != 16:
-        raise http_error(400, "invalid_key_length")
-
-    try:
-        full_key = crypto.reconstruct_key(row["server_key"], client_half)
-        plaintext = crypto.decrypt(row["ciphertext"], full_key)
-    except (crypto.DecryptionError, ValueError):
-        raise http_error(400, "decryption_failed") from None
-
-    # Must precede the consume below: a wrong key may not destroy the secret.
-    if not _is_stored_content(row, plaintext):
-        raise http_error(400, "decryption_failed")
 
     # Atomically claim the row; if a concurrent reveal already won, 404 and
     # discard the plaintext we decrypted. See models.consume_for_reveal.

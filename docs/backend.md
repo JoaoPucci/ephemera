@@ -86,10 +86,10 @@ Receiver                            Server
   |-- POST /s/{token}/reveal --------->|  (body: { key: {client_half},
   |                                    |           passphrase: <if set> })
   |                                    |-- lookup by token
-  |                                    |-- verify passphrase if required
   |                                    |-- reconstruct full key from halves
   |                                    |-- derive Fernet key, decrypt ciphertext
   |                                    |-- check content is valid
+  |                                    |-- verify passphrase if required
   |                                    |-- DELETE row from DB
   |                                    |
   |<-- decrypted content (text/image) -|
@@ -147,8 +147,9 @@ This means:
 When set by the sender:
 - The passphrase is hashed with bcrypt and stored alongside the secret.
 - The landing page shows a passphrase input field in addition to the reveal button.
-- The reveal POST includes the passphrase; the server verifies it against the
-  bcrypt hash before decrypting. Failed attempts do NOT delete the secret but are
+- The reveal POST includes the passphrase; the server checks the link key
+  first, then verifies the passphrase against the bcrypt hash before returning or
+  deleting anything. Failed attempts do NOT delete the secret but are
   rate-limited (max 5 attempts, then the secret is burned).
 
 ### MIME validation
@@ -750,7 +751,7 @@ Response 200 (text):
 Response 200 (image):
 { "content_type": "image", "mime_type": "image/png", "content": "<base64>" }
 
-Response 400: malformed or wrong key (secret kept)
+Response 400: malformed or wrong key (secret kept, no attempt counted)
 Response 401: wrong passphrase (attempts incremented)
 Response 404: not found / expired / already viewed
 Response 410: burned (too many passphrase attempts)
