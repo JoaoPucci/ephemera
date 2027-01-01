@@ -41,7 +41,7 @@ a DB wipe.
 ### Why the URL cache is client-side only
 
 The URL returned from `POST /api/secrets` looks like `/s/{token}#{client_half}`.
-The `#fragment` is the client half of the Fernet key and **never hits the
+The `#fragment` is the client half of the split key and **never hits the
 server**. That's the whole point of key splitting (see
 [`backend.md`](backend.md#key-splitting-zero-knowledge-encryption)). So if a
 sender wants to re-copy the URL from the tracked list later, we cannot

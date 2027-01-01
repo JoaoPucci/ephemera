@@ -49,12 +49,41 @@ def _fernet(key: bytes) -> Fernet:
     return Fernet(base64.urlsafe_b64encode(key))
 
 
+# Fernet authenticates with key[:16] and encrypts with key[16:], which is
+# exactly where split_key cuts. Used raw, the server half alone satisfies the
+# authentication check. Deriving the Fernet key from the whole split key makes
+# both parts depend on both halves. ":" is outside Fernet's base64url alphabet,
+# so the prefix cannot be mistaken for the start of a legacy token.
+_PAYLOAD_VERSION = b"v2:"
+_PAYLOAD_INFO = b"ephemera-payload-key-v2"
+
+
+def _payload_key(key: bytes) -> bytes:
+    return HKDF(
+        algorithm=hashes.SHA256(),
+        length=KEY_SIZE,
+        salt=None,
+        info=_PAYLOAD_INFO,
+    ).derive(key)
+
+
 def encrypt(data: bytes, key: bytes) -> bytes:
-    return _fernet(key).encrypt(data)
+    return _PAYLOAD_VERSION + _fernet(_payload_key(key)).encrypt(data)
 
 
 def decrypt(ciphertext: bytes, key: bytes) -> bytes:
+    """Decrypt a stored payload in either format.
+
+    Unprefixed (pre-v2) payloads are not authenticated against the client
+    half, so callers must check the result before acting on it. Remove that
+    branch only in a later release that requires the instance to have run a
+    v2-writing version for at least 7 days (the longest expiry preset) first;
+    otherwise a late upgrade breaks links that are still live.
+    """
     try:
+        if ciphertext.startswith(_PAYLOAD_VERSION):
+            token = ciphertext[len(_PAYLOAD_VERSION) :]
+            return _fernet(_payload_key(key)).decrypt(token)
         return _fernet(key).decrypt(ciphertext)
     except InvalidToken as e:
         raise DecryptionError("decryption failed") from e

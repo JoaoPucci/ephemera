@@ -346,7 +346,7 @@ reveal → assert content → assert a second visit shows "gone".
 <details>
 <summary>Key source files, one-liner each</summary>
 
-- `app/crypto.py` — Fernet + key splitting; HKDF-derived KEK for at-rest TOTP
+- `app/crypto.py` — Fernet + key splitting; HKDF-derived payload key and at-rest TOTP KEK
 - `app/validation.py` — MIME + magic-byte check
 - `app/models/` — SQLite data layer (split per table) + the `migrations/` versioned registry
 - `app/auth/` — password / TOTP / recovery codes / lockout / API-token mint+lookup / HIBP k-anonymity (split by concern)

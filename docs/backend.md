@@ -59,8 +59,9 @@ Sender                              Server
   |   (multipart for images,           |   optional track flag)
   |    JSON for text)                  |
   |                                    |-- generate token (lookup ID)
-  |                                    |-- generate full Fernet key
-  |                                    |-- encrypt payload with full key
+  |                                    |-- generate full 32-byte key
+  |                                    |-- encrypt payload with Fernet key
+  |                                    |   derived from full key (HKDF)
   |                                    |-- split key: server_half + client_half
   |                                    |-- store: token, server_half, ciphertext,
   |                                    |          metadata, passphrase_hash
@@ -87,7 +88,8 @@ Receiver                            Server
   |                                    |-- lookup by token
   |                                    |-- verify passphrase if required
   |                                    |-- reconstruct full key from halves
-  |                                    |-- decrypt ciphertext
+  |                                    |-- derive Fernet key, decrypt ciphertext
+  |                                    |-- check content is valid
   |                                    |-- DELETE row from DB
   |                                    |
   |<-- decrypted content (text/image) -|
@@ -114,8 +116,9 @@ after 30 days.
 
 The core security property: a database breach alone cannot decrypt any secret.
 
-1. **Creation**: A 32-byte Fernet key is generated. It is split into two 16-byte
-   halves: `server_half` and `client_half`.
+1. **Creation**: A random 32-byte key is generated. The Fernet key that encrypts
+   the payload is derived from all 32 bytes with HKDF-SHA256. The original key is
+   split into two 16-byte halves: `server_half` and `client_half`.
 2. **Storage**: `server_half` is stored in the DB alongside the ciphertext.
    `client_half` is placed in the URL fragment (`#`).
 3. **Landing page load**: The receiver requests `GET /s/{token}`. The fragment is
@@ -123,7 +126,15 @@ The core security property: a database breach alone cannot decrypt any secret.
    page. JavaScript on the page reads the fragment from `window.location.hash`.
 4. **Reveal**: The receiver clicks "Reveal". JS sends `POST /s/{token}/reveal`
    with `client_half` in the request body. The server reconstructs the full key,
-   decrypts, returns the plaintext, and deletes the row.
+   derives the Fernet key, decrypts, deletes the row, and returns the plaintext.
+   A wrong `client_half` is rejected and the row is kept.
+
+Stored payloads carry a `v2:` prefix. Payloads without it predate the derivation
+and use the 32-byte key directly as the Fernet key, which does not authenticate
+`client_half`; for those, the check that the content is valid (UTF-8 text, or an
+image matching `mime_type`) is what protects the row. Remove that path only in a
+later release that requires the instance to have run a `v2:`-writing version for at
+least 7 days first, so that no live link still depends on it.
 
 This means:
 - Server logs never contain key material.
@@ -384,8 +395,8 @@ CREATE TABLE secrets (
     id            TEXT PRIMARY KEY,                -- UUID4 (sender status lookups)
     user_id       INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     token         TEXT UNIQUE NOT NULL,            -- URL-safe random token (receiver URLs)
-    server_key    BLOB,                            -- server half of the Fernet key (NULL after reveal if tracked)
-    ciphertext    BLOB,                            -- encrypted payload (NULL after reveal if tracked)
+    server_key    BLOB,                            -- server half of the split key (NULL after reveal if tracked)
+    ciphertext    BLOB,                            -- encrypted payload, "v2:"-prefixed (NULL after reveal if tracked)
     content_type  TEXT NOT NULL,                   -- 'text' or 'image'
     mime_type     TEXT,                            -- 'image/png', etc. NULL for text
     passphrase    TEXT CHECK (passphrase IS NULL OR length(passphrase) <= 80),
@@ -739,6 +750,7 @@ Response 200 (text):
 Response 200 (image):
 { "content_type": "image", "mime_type": "image/png", "content": "<base64>" }
 
+Response 400: malformed or wrong key (secret kept)
 Response 401: wrong passphrase (attempts incremented)
 Response 404: not found / expired / already viewed
 Response 410: burned (too many passphrase attempts)
@@ -811,7 +823,7 @@ ephemera/
   app/
     __init__.py             # FastAPI app factory, lifespan, route mounts, /healthz, /docs, manifest, test-hook gate
     config.py               # pydantic-settings; env vars + .env, with `e2e_test_hooks` and friends
-    crypto.py               # Fernet key gen, key-half split, encrypt / decrypt; HKDF-derived KEK for at-rest TOTP
+    crypto.py               # Key gen, key-half split, encrypt / decrypt with HKDF-derived Fernet key; HKDF-derived KEK for at-rest TOTP
     validation.py           # MIME / file-magic / size validation
     cleanup.py              # Async background task: expired purge + 30-day tracked purge
     dependencies.py         # FastAPI deps: session cookie, api-token-or-session, verify_same_origin
