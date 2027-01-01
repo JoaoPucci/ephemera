@@ -116,8 +116,9 @@ browser callers; the Origin check is the explicit second layer.
 ### Reveal abuse
 
 - **Brute-forcing a passphrase**: secret burns after 5 wrong attempts
-  (configurable via `EPHEMERA_MAX_PASSPHRASE_ATTEMPTS`); the row is
-  hard-deleted, the URL stops working.
+  (configurable via `EPHEMERA_MAX_PASSPHRASE_ATTEMPTS`) made with the
+  correct link key; the row is hard-deleted, the URL stops working.
+  Attempts with a wrong key are rejected without being counted.
 - **Reveal storm against random tokens**: 10/min/IP reveal limiter.
 - **Bogus-token probing**: `/s/{token}/meta` rides the 300/min/IP
   generic read limiter so the existence-oracle endpoint can't be
@@ -171,15 +172,14 @@ access-log leak combined with a URL-fragment leak is the join required for
 plaintext exposure — neither half alone suffices.
 
 A reveal attempt with a wrong fragment is rejected and leaves the secret in
-place. Two limits on that:
+place. It does not count as a passphrase attempt either, because the key is
+checked before the passphrase.
 
-- Secrets stored before payload format v2 (ciphertext without the `v2:`
-  prefix) are not authenticated against the fragment. The reveal route checks
-  that the decrypted content is valid before consuming them, which makes
-  destruction by guessing unlikely per attempt rather than impossible. They expire within
-  7 days of the upgrade.
-- The passphrase is checked before the fragment, so a token holder can use up
-  the passphrase attempts and burn a passphrase-protected secret.
+The exception is secrets stored before payload format v2 (ciphertext without
+the `v2:` prefix), which are not authenticated against the fragment. The
+reveal route checks that the decrypted content is valid before counting an
+attempt or consuming them, which makes destruction by guessing unlikely per
+attempt rather than impossible. They expire within 7 days of the upgrade.
 
 Mitigations available to operators:
 
