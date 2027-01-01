@@ -1,8 +1,33 @@
 # Proposal: end-to-end encryption
 
-**Status**: draft — seeking feedback
+**Status**: parked (2027-01-02) — not being worked on
 **Current system**: see [`ARCHITECTURE.md`](../../ARCHITECTURE.md)
-**Discussion**: please open a GitHub issue or discussion thread with your thoughts. This is a direction, not a commitment — the shape may change based on what people raise.
+
+> **Why it is parked.** The benefit is real: the server would never receive
+> plaintext. But it is a large rewrite, and users would still have to trust the
+> JavaScript the operator serves. It matters most if people who don't know the
+> operator start using an instance, so revisit it before offering one publicly.
+>
+> **What the design must settle first.** The draft predates 1.0.4 and 1.0.5,
+> and building it as written would undo protections the app has today:
+>
+> - **Reveal needs proof of the link key.** The draft's reveal request has an
+>   empty body and always consumes the secret, so anyone holding the token
+>   without the `#` fragment could destroy it with one request. The browser
+>   should register a check value at creation, derived one-way from
+>   `client_half` and separate from the encryption key, and send it again on
+>   reveal. The server checks it before consuming anything. `client_half`
+>   itself must never be sent.
+> - **The passphrase limit needs a decision.** The draft drops the burn after
+>   five wrong passphrases. That limit protects a secret whose full link has
+>   leaked; without it, one reveal allows unlimited offline guessing, slowed only
+>   by argon2id.
+> - **The hard cutover may be avoidable.** Payloads now carry a format prefix
+>   (`v2:`), so browser-encrypted secrets could get their own and coexist with
+>   old ones until those expire, instead of deleting every secret at deploy
+>   time.
+>
+> The text below is the original draft, kept as a record.
 
 ---
 
@@ -345,6 +370,8 @@ Ephemera is not novel here — this is the well-trodden path for tools of this c
 
 ## How to give feedback
 
+*Historical: see the status note at the top.*
+
 Open a GitHub issue. Labels:
 - `proposal-feedback` — anything: a reaction, a concern, a suggestion, a question.
 - `design-bug` — if you think a specific technical choice is wrong.
@@ -356,4 +383,5 @@ All feedback before implementation starts is especially valuable because the dir
 
 ## Changelog
 
+- **2027-01-02** — parked; reasons and required design changes added at the top.
 - **2026-04-18** — initial draft. Seeking feedback before Phase 0 decisions are locked in.

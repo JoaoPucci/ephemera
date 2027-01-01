@@ -1,9 +1,29 @@
 # Proposal: admin role and panel
 
-**Status**: draft — seeking feedback
+**Status**: declined (2027-01-02)
 **Current system**: see [`ARCHITECTURE.md`](../../ARCHITECTURE.md)
-**Discussion**: open a GitHub issue or discussion thread. This is a
-direction, not a commitment.
+
+> **Why it was declined.** ephemera is meant to stay small, and the trade is
+> no longer worth it:
+>
+> - The admin CLI already adds and removes users. It also resets passwords,
+>   rotates TOTP and recovery codes, and manages API tokens, though these need
+>   the target account's own credentials.
+> - The "no audit trail" cost described below is only partly out of date. CLI
+>   account and token changes now emit structured events such as
+>   `user.removed` and `password.reset` (see
+>   [`docs/backend.md`](../backend.md)), but they go to the terminal running
+>   the command, are not stored unless the operator captures them, and do not
+>   record who authorized the change.
+> - What the panel would still add is administering without SSH, an overview of
+>   per-user activity, and resetting another user's credentials. Today a user
+>   who has lost theirs must be removed and re-created, which is acceptable at
+>   this scale. In exchange, a hijacked admin session could view every account,
+>   and TOTP codes would be typed into one more web form.
+>
+> Revisit this if the instance ever has enough users that CLI administration
+> becomes a burden, for example with public signup. The text below is the
+> original draft, kept as a record.
 
 ---
 
@@ -392,6 +412,8 @@ the magic token" problem).
 
 ## How to give feedback
 
+*Historical: this proposal is closed.*
+
 Open a GitHub issue with one of these labels:
 
 - `proposal-feedback` — general thoughts.
@@ -407,4 +429,5 @@ to "should we revert?"
 
 ## Changelog
 
+- **2027-01-02** — declined; reasons added at the top.
 - **2026-04-18** — initial draft.

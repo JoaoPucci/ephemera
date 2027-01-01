@@ -14,8 +14,8 @@ Open the doc that matches your question:
 | [`docs/backend.md`](docs/backend.md) | Server architecture: tech stack, core-flow sequence diagrams, security design (key splitting, passphrase, auth), DB schema, API surface. |
 | [`docs/frontend.md`](docs/frontend.md) | Browser architecture: client-side state, theme system, UI design catalogue, page-by-page layouts, responsive behavior. |
 | [`docs/deployment.md`](docs/deployment.md) | Public deployment recipe: Caddyfile, systemd unit, file locations, operations, rollback. |
-| [`docs/proposals/end-to-end-encryption.md`](docs/proposals/end-to-end-encryption.md) | Where ephemera is heading: a proposal to move encryption into the browser. Feedback wanted on GitHub. |
-| [`docs/proposals/admin-panel.md`](docs/proposals/admin-panel.md) | Another direction: explicit admin role + `/admin` page + audited destructive actions. |
+| [`docs/proposals/end-to-end-encryption.md`](docs/proposals/end-to-end-encryption.md) | Parked proposal: move encryption into the browser. Lists what the design must change before anyone builds it. |
+| [`docs/proposals/admin-panel.md`](docs/proposals/admin-panel.md) | Declined proposal: an admin role and `/admin` page. See decision #19. |
 
 ---
 
@@ -45,6 +45,7 @@ number or the rough chronology, not which sub-doc to look in.
 | 16| Owner vs. user boundary   | The "owner" is whoever has shell access (CLI). Public signup (future) only ever creates regular users. Prevents the "first-signup-becomes-admin" race seen on Gitea et al. |
 | 17| Sender-initiated cancel   | `POST /api/secrets/{id}/cancel` revokes a still-live secret: wipes the ciphertext/key/passphrase like `burn`, tags status `'canceled'` for audit, URL returns 404 thereafter. Two-click-to-confirm in the UI to prevent accidents. |
 | 18| Two-click confirm pattern | All irreversible destructive UI actions (cancel a secret, clear past entries) use the same inline "arm then execute" pattern: first click tints the control red and relabels to "confirm?" for 3 s, second click within the window executes. No modals; consistent across the app. |
+| 19| Administration surface    | CLI only. An admin role and `/admin` page were [proposed](docs/proposals/admin-panel.md) and declined: the CLI covers account and token management at this scale, and a web panel would give a hijacked session more reach. |
 
 ---
 

@@ -69,8 +69,10 @@ in the row, `client_half` is placed in the URL fragment (`#…`). For payload
 format v2, the Fernet key is derived from both halves with HKDF-SHA256, so
 neither half alone can decrypt a payload or authenticate one. Older payloads
 keep the decryption guarantee only (see "Token-in-path leak" below).
-Per RFC 3986 the fragment never reaches the server, so the operator's
-own DB + their server logs combined still don't carry both halves.
+Per RFC 3986 browsers leave the fragment out of the requested URL, so the
+operator's own DB + their server logs combined still don't carry both halves.
+The reveal request does send `client_half`, in its body, which is used in
+memory and not stored or logged.
 
 - DB dump → only `server_key` and ciphertext. No fragment, no plaintext.
 - Server access logs → URL paths recorded (see "Token-in-path leak"
@@ -165,7 +167,8 @@ logs by default. A leaked access log gives a reader "this IP probed this
 token at this time."
 
 The token alone cannot decrypt: the `client_half` lives in the URL
-fragment (`#…`) which never crosses the wire as part of any request.
+fragment (`#…`), which is never part of a request URL, so it does not appear
+in access logs.
 But the token *can* be used to call `/s/{token}/meta` and observe whether
 the secret exists / requires a passphrase, and to attempt the reveal. So an
 access-log leak combined with a URL-fragment leak is the join required for
@@ -226,15 +229,20 @@ gated by the operator-level `EPHEMERA_ANALYTICS_ENABLED` env *and* the
 per-user `users.analytics_opt_in` consent column; if either is false,
 the event-emit site no-ops.
 
-### Active-operator code-swap (out of current scope)
+### The operator can read plaintext (out of current scope)
 
-The operator serves the JavaScript that the user's browser executes. An
-actively malicious operator could in principle ship code that exfiltrates
-plaintext before the URL-fragment split is constructed in the browser.
-Closing this is the explicit motivation for the
-[end-to-end encryption proposal](proposals/end-to-end-encryption.md);
-until that lands, "trust your operator" is a load-bearing assumption.
-This is documented honestly in `README.md`'s "Honest caveat" section.
+Encryption and the key split happen on the server. The server process
+handles the plaintext when a secret is created and again when it is
+revealed, so a malicious operator, or anyone who compromises that process,
+could record it. "Trust your operator" is a load-bearing assumption.
+
+The [end-to-end encryption proposal](proposals/end-to-end-encryption.md)
+(parked) would keep plaintext off the server. It would not remove the
+assumption: the operator would still serve the JavaScript that does the
+encryption, and could ship code that leaks the plaintext first. That attack
+would have to be active, and could in principle be detected by inspecting the
+served code, rather than being passive and undetectable from outside.
+This is also stated in `README.md`'s "Honest caveat" section.
 
 ## Reporting
 

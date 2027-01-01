@@ -13,7 +13,7 @@ architecture is in [`backend.md`](backend.md); product-level intent is in
 | Markup           | Plain HTML (static files)     | No build step, no framework, cached cheaply    |
 | Styling          | CSS custom properties + `color-mix()` | One sheet, two themes via `[data-theme]` |
 | Scripting        | Vanilla JS (ES2022+)          | No bundler, no npm runtime deps, readable as-is |
-| Crypto (browser) | Native WebCrypto (receive-side image rendering only; keys live in URL fragment today) | Zero added bytes; see the [E2E proposal](proposals/end-to-end-encryption.md) for where this grows |
+| Crypto (browser) | Native WebCrypto (receive-side image rendering only; keys live in URL fragment today) | Zero added bytes. Moving encryption here is a [parked proposal](proposals/end-to-end-encryption.md) |
 | Testing (unit)   | Vitest + jsdom                | IIFE scripts evaluated in a DOM fixture per test |
 | Testing (E2E)    | Playwright (Chromium)         | Real browser, real crypto, one golden-path test |
 
@@ -41,8 +41,9 @@ a DB wipe.
 ### Why the URL cache is client-side only
 
 The URL returned from `POST /api/secrets` looks like `/s/{token}#{client_half}`.
-The `#fragment` is the client half of the split key and **never hits the
-server**. That's the whole point of key splitting (see
+The `#fragment` is the client half of the split key. The server **never stores
+it**; it only sees it again when the receiver reveals. That's the whole point of
+key splitting (see
 [`backend.md`](backend.md#key-splitting-zero-knowledge-encryption)). So if a
 sender wants to re-copy the URL from the tracked list later, we cannot
 rebuild it server-side -- we have to cache it in the browser that created it.

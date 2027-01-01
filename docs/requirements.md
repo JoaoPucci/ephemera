@@ -61,8 +61,8 @@ This is the prose version:
 2. Sender types a message (or drops an image), optionally sets a passphrase,
    optionally sets a tracking label, picks an expiry, and submits.
 3. Server returns a URL of the form `https://host/s/{token}#{key_fragment}`.
-   The fragment is never sent to the server in normal browsing — that's how
-   key splitting works.
+   The server doesn't store the fragment, and the browser sends it back only
+   when the receiver reveals the secret — that's how key splitting works.
 4. Sender copies the URL and delivers it to the recipient out-of-band (email,
    chat, paper). The passphrase, if set, is delivered on a separate channel.
 5. Recipient opens the URL. Landing page explains "someone shared a secret
