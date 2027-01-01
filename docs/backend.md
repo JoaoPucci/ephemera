@@ -145,7 +145,9 @@ This means:
 ### Passphrase (optional second factor)
 
 When set by the sender:
-- The passphrase is hashed with bcrypt and stored alongside the secret.
+- The passphrase is hashed with bcrypt and stored alongside the secret. bcrypt
+  accepts at most 72 bytes, so longer input (up to the 200-character limit) is
+  condensed with HMAC-SHA256 first. Account passwords use the same code.
 - The landing page shows a passphrase input field in addition to the reveal button.
 - The reveal POST includes the passphrase; the server checks the link key
   first, then verifies the passphrase against the bcrypt hash before returning or

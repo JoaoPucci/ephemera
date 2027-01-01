@@ -21,6 +21,41 @@ def test_hash_and_verify_password_roundtrip() -> None:
     assert auth.verify_password("wrong", h) is False
 
 
+@pytest.mark.parametrize(
+    "password",
+    ["a" * 72, "a" * 73, "a" * 200, "秘" * 25, "🔑" * 200],
+    ids=["72-bytes", "73-bytes", "200-chars", "25-kanji", "200-emoji"],
+)
+def test_password_hash_round_trips_at_any_length(password: str) -> None:
+    assert auth.verify_password(password, auth.hash_password(password))
+
+
+def test_long_passwords_are_compared_in_full() -> None:
+    """Nothing may be truncated at bcrypt's 72-byte limit: a difference in the
+    last character has to matter."""
+    stored = auth.hash_password("a" * 200)
+    assert not auth.verify_password("a" * 199 + "b", stored)
+    assert not auth.verify_password("a" * 199, stored)
+    assert not auth.verify_password("a" * 72, stored)
+
+
+def test_passwords_up_to_72_bytes_are_plain_bcrypt() -> None:
+    """Hashes stored before long inputs were supported have to keep working."""
+    import bcrypt
+
+    password = "a" * 72
+    stored = bcrypt.hashpw(password.encode(), bcrypt.gensalt(rounds=4)).decode()
+    assert auth.verify_password(password, stored)
+    assert bcrypt.checkpw(password.encode(), auth.hash_password(password).encode())
+
+
+def test_long_password_hash_format_is_stable() -> None:
+    """Computed outside the app. If this fails, every stored hash of a long
+    password or passphrase has stopped verifying."""
+    stored = "$2b$04$wdy1CsxQOCqEl1i44RLTv.92QRfql6lCU4p4SJLtcOcjz3YkHcOuS"
+    assert auth.verify_password("a" * 200, stored)
+
+
 def test_bcrypt_hash_has_standard_prefix() -> None:
     h = auth.hash_password("x")
     assert h.startswith("$2")
@@ -699,6 +734,32 @@ def test_check_not_locked_passes_when_no_lockout_set() -> None:
 # ---------------------------------------------------------------------------
 
 
+def test_long_wrong_password_costs_as_many_bcrypts_as_an_unknown_user(
+    provisioned_user: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Counts calls that COMPLETE. bcrypt rejects raw input over 72 bytes before
+    doing any work, which would make known usernames answer faster."""
+    import bcrypt as bcrypt_lib
+
+    from app.auth import _core
+
+    completed = 0
+    real_checkpw = bcrypt_lib.checkpw
+
+    def counting_checkpw(pw: bytes, hashed: bytes) -> bool:
+        nonlocal completed
+        ok = real_checkpw(pw, hashed)
+        completed += 1
+        return ok
+
+    monkeypatch.setattr(bcrypt_lib, "checkpw", counting_checkpw)
+    for username in (provisioned_user["username"], "nobody"):
+        completed = 0
+        with pytest.raises(auth.AuthError):
+            auth.authenticate(username, "a" * 100, "not-a-code")
+        assert completed == 1 + _core.RECOVERY_CODE_COUNT, username
+
+
 def test_unknown_user_runs_worst_case_bcrypt_count(
     provisioned_user: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -967,24 +1028,17 @@ def test_recovery_code_lookup_is_constant_time_across_consumption_state(
 # ---------------------------------------------------------------------------
 
 
-# Bcrypt's input limit is 72 BYTES, not characters. Hypothesis's
-# st.text(max_size=N) caps characters, so a single 4-byte UTF-8
-# character (emoji, rare CJK extension) can put the encoded length
-# past 72 bytes -- bcrypt's behaviour past that point varies by
-# binding (silent truncation, ValueError, etc.), and the property
-# would intermittently fail on a bcrypt artefact rather than an
-# auth regression. Filter to keep encoded length within bcrypt's
-# documented cap.
-_password_strategy = st.text(min_size=1, max_size=72).filter(
-    lambda s: 0 < len(s.encode("utf-8")) <= 72
+# Spans bcrypt's 72-byte input limit on purpose: longer inputs take a
+# different path in app.auth.password and must behave the same.
+_password_strategy = st.one_of(
+    st.text(min_size=1, max_size=72), st.text(min_size=73, max_size=200)
 )
 
 
 @given(password=_password_strategy)
 @settings(max_examples=10, deadline=None)
 def test_property_password_roundtrips_for_any_string(password: str) -> None:
-    """For any non-empty string whose UTF-8 encoding fits in bcrypt's
-    72-byte input cap, hash_password followed by verify_password with
+    """For any non-empty string up to 200 characters, hash_password followed by verify_password with
     the same value returns True. Catches edge cases bcrypt's own
     input handling has historically had: NUL bytes (truncates the
     password silently in some bindings), unicode (encoding round-
@@ -1000,8 +1054,8 @@ def test_property_password_roundtrips_for_any_string(password: str) -> None:
 def test_property_password_rejects_anything_but_the_original(
     password: str, other: str
 ) -> None:
-    """For any pair where `password != other` (both within bcrypt's
-    72-byte input cap), verify_password(other, hash_password(password))
+    """For any pair where `password != other` (both up to
+    200 characters), verify_password(other, hash_password(password))
     is False. Pins that bcrypt isn't silently accepting common-prefix
     collisions or unicode-equivalence variants that the spec doesn't
     grant. Skips cleanly when hypothesis happens to generate equal
