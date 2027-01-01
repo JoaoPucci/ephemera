@@ -12,9 +12,9 @@ One-time secret sharing, built from scratch.
 
 I wanted to send OTS without handing plaintexts to someone else's server —
 so I wrote ephemera and host my own. You can read the code and run your
-own too. Later I'll also open my instance as a hosted service — and once
-the [end-to-end encryption proposal](docs/proposals/end-to-end-encryption.md)
-lands, you won't have to trust me to use it either.
+own too. Later I'll also open my instance as a hosted service. Using someone
+else's instance means trusting whoever runs it; see the
+[honest caveat](#honest-caveat) below.
 
 Not a public service yet — there's no self-signup today, so my instance
 stays personal. That opens up once self-signup is built.
@@ -29,11 +29,9 @@ Start with whichever matches your question:
 - [`docs/frontend.md`](docs/frontend.md) — browser side: state, UI design, responsive behavior.
 - [`docs/deployment.md`](docs/deployment.md) — how to host it: Caddy + systemd recipe, operations, rollback.
 
-> **Directions in progress — feedback welcome.**
-> Two proposals are drafted for early feedback, before any code lands:
-> - [`docs/proposals/end-to-end-encryption.md`](docs/proposals/end-to-end-encryption.md) — move encryption into the browser so the operator cannot read plaintexts.
-> - [`docs/proposals/admin-panel.md`](docs/proposals/admin-panel.md) — explicit admin role + `/admin` page + audited destructive actions, instead of today's "shell-only admin" model.
-> Open a GitHub issue on either before Phase 0 decisions are locked in.
+> **Past proposals.** Neither is being worked on; each one records why.
+> - [`docs/proposals/end-to-end-encryption.md`](docs/proposals/end-to-end-encryption.md) — parked: move encryption into the browser, so the server never receives plaintext.
+> - [`docs/proposals/admin-panel.md`](docs/proposals/admin-panel.md) — declined: an admin role and `/admin` page. Administration stays in the CLI.
 
 ## Security & quality
 
@@ -47,7 +45,7 @@ yourself.
 
 | Concern | What's in place |
 |---|---|
-| DB breach exposing plaintext | Fernet + key splitting: the URL fragment (half the encryption key) never reaches the server. A database dump alone cannot decrypt anything. |
+| DB breach exposing plaintext | Fernet + key splitting: half the encryption key lives only in the URL fragment and is never stored on the server. A database dump alone cannot decrypt anything. |
 | Plaintext in logs | Uvicorn access log excludes request bodies; FastAPI exception handlers scrub sensitive data. |
 | Weak authentication | bcrypt cost 12, TOTP with ±1-step tolerance and anti-replay, 10 one-time recovery codes, per-user lockout (10 failed attempts → 1 h lockout; counter is monotonic, no decay window — a slow-burn attacker can't sit just below the threshold indefinitely). |
 | Username enumeration | Constant-time bcrypt check even when the username doesn't exist. |
@@ -101,11 +99,13 @@ in [`docs/backend.md`](docs/backend.md) (crypto, auth, hardening); hosting
 and rollback in [`docs/deployment.md`](docs/deployment.md). Every release is
 tagged; rollback is one command.
 
-**Honest caveat.** The operator still serves the JavaScript that the browser
-executes, so an active malicious operator could in principle swap in code
-that exfiltrates plaintext before encryption. Closing that gap is the point
-of the [end-to-end encryption proposal](docs/proposals/end-to-end-encryption.md) —
-feedback welcome.
+<a id="honest-caveat"></a>
+**Honest caveat.** You have to trust whoever runs the instance. Encryption
+happens on the server, so the server handles the plaintext when a secret is
+created and again when it is revealed. The
+[end-to-end encryption proposal](docs/proposals/end-to-end-encryption.md)
+(parked) would keep plaintext off the server, but it would not remove that
+trust: the operator would still serve the JavaScript doing the encryption.
 
 **Supported browsers.** Latest two versions of Chrome, Firefox, Edge, and
 Safari. Older browsers may work but aren't tested; some of the security
