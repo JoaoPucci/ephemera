@@ -63,9 +63,12 @@ The trust model assumes:
 
 ### Database breach
 
-A read of the SQLite DB alone cannot decrypt any secret. The Fernet key
-that encrypts each secret is split into two 16-byte halves: `server_key`
-is stored in the row, `client_half` is placed in the URL fragment (`#…`).
+A read of the SQLite DB alone cannot decrypt any secret. Each secret has a
+random 32-byte key, split into two 16-byte halves: `server_key` is stored
+in the row, `client_half` is placed in the URL fragment (`#…`). For payload
+format v2, the Fernet key is derived from both halves with HKDF-SHA256, so
+neither half alone can decrypt a payload or authenticate one. Older payloads
+keep the decryption guarantee only (see "Token-in-path leak" below).
 Per RFC 3986 the fragment never reaches the server, so the operator's
 own DB + their server logs combined still don't carry both halves.
 
@@ -163,10 +166,20 @@ token at this time."
 The token alone cannot decrypt: the `client_half` lives in the URL
 fragment (`#…`) which never crosses the wire as part of any request.
 But the token *can* be used to call `/s/{token}/meta` and observe whether
-the secret exists / requires a passphrase, and to attempt the reveal
-(which fails without the fragment). So an access-log leak combined with
-a URL-fragment leak is the join required for plaintext exposure — neither
-half alone suffices.
+the secret exists / requires a passphrase, and to attempt the reveal. So an
+access-log leak combined with a URL-fragment leak is the join required for
+plaintext exposure — neither half alone suffices.
+
+A reveal attempt with a wrong fragment is rejected and leaves the secret in
+place. Two limits on that:
+
+- Secrets stored before payload format v2 (ciphertext without the `v2:`
+  prefix) are not authenticated against the fragment. The reveal route checks
+  that the decrypted content is valid before consuming them, which makes
+  destruction by guessing unlikely per attempt rather than impossible. They expire within
+  7 days of the upgrade.
+- The passphrase is checked before the fragment, so a token holder can use up
+  the passphrase attempts and burn a passphrase-protected secret.
 
 Mitigations available to operators:
 

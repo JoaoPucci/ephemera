@@ -2,6 +2,7 @@
 
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 
 
@@ -163,6 +164,60 @@ def test_reveal_with_wrong_key_returns_error(
         f"/s/{token}/reveal", json={"key": bad}, headers={"Origin": "http://testserver"}
     )
     assert r.status_code == 400
+
+
+# Payloads in the pre-v2 format, each with a wrong client half that still
+# passes authentication and padding. Fixed, so the case is hit on every run.
+_LEGACY_SERVER_HALF = bytes(range(16))
+_LEGACY_CLIENT_HALF = bytes(range(16, 32))
+_LEGACY_TEXT = (
+    "text",
+    None,
+    b"gAAAAABlU_EAICEiIyQlJicoKSorLC0uL2lq5n9S98SXjQkucAvrigmvp0oGHc8ZUeRm096GeWRo32ZZL1Uy7CEtrl92l8JWNg==",
+    341,
+)
+_LEGACY_PNG = (
+    "image",
+    "image/png",
+    b"gAAAAABlU_EAICEiIyQlJicoKSorLC0uL_1L6TqTGxwpAMw20nurNZhI05wR6g_ZPiDbZWvZFDZswue5Pa4r71puD8G7egqiUQ==",
+    189,
+)
+
+
+@pytest.mark.parametrize("track", [False, True])
+@pytest.mark.parametrize("payload", [_LEGACY_TEXT, _LEGACY_PNG], ids=["text", "image"])
+def test_wrong_key_never_consumes_a_legacy_secret(
+    client: TestClient,
+    provisioned_user: dict[str, Any],
+    payload: tuple[str, str | None, bytes, int],
+    track: bool,
+) -> None:
+    from app import crypto, models
+
+    content_type, mime_type, ciphertext, wrong = payload
+    wrong_half = wrong.to_bytes(16, "big")
+    # Guard the premise: the crypto layer alone does not catch this key.
+    crypto.decrypt(ciphertext, _LEGACY_SERVER_HALF + wrong_half)
+
+    created = models.create_secret(
+        user_id=provisioned_user["id"],
+        content_type=content_type,
+        mime_type=mime_type,
+        ciphertext=ciphertext,
+        server_key=_LEGACY_SERVER_HALF,
+        passphrase_hash=None,
+        track=track,
+        expires_in=3600,
+    )
+    url = f"/s/{created['token']}/reveal"
+    headers = {"Origin": "http://testserver"}
+
+    r = client.post(url, json={"key": crypto.encode_half(wrong_half)}, headers=headers)
+    assert r.status_code == 400
+    assert r.json()["detail"]["code"] == "decryption_failed"
+
+    key = crypto.encode_half(_LEGACY_CLIENT_HALF)
+    assert client.post(url, json={"key": key}, headers=headers).status_code == 200
 
 
 def test_reveal_with_malformed_base64_fragment_returns_400(

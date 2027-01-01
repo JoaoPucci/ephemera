@@ -6,7 +6,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
 
-from .. import crypto, models, security_log
+from .. import crypto, models, security_log, validation
 from ..config import Settings, get_settings
 from ..dependencies import verify_same_origin
 from ..errors import http_error
@@ -36,6 +36,18 @@ def _load_live_row(token: str) -> dict[str, Any] | None:
     if models.is_expired(row):
         return None
     return row
+
+
+def _is_stored_content(row: dict[str, Any], plaintext: bytes) -> bool:
+    """Whether decrypted bytes look like what the sender stored. Payloads from
+    before format v2 can decrypt to garbage under a wrong client half."""
+    if row["content_type"] == "image":
+        return bool(validation.detect_mime(plaintext) == row["mime_type"])
+    try:
+        plaintext.decode("utf-8")
+    except UnicodeDecodeError:
+        return False
+    return True
 
 
 @router.get("/s/{token}")
@@ -137,6 +149,10 @@ def reveal(
         plaintext = crypto.decrypt(row["ciphertext"], full_key)
     except (crypto.DecryptionError, ValueError):
         raise http_error(400, "decryption_failed") from None
+
+    # Must precede the consume below: a wrong key may not destroy the secret.
+    if not _is_stored_content(row, plaintext):
+        raise http_error(400, "decryption_failed")
 
     # Atomically claim the row; if a concurrent reveal already won, 404 and
     # discard the plaintext we decrypted. See models.consume_for_reveal.

@@ -1,5 +1,8 @@
 """Tests for app.crypto: key generation, splitting, encryption round-trips."""
 
+import base64
+import hashlib
+import hmac
 from pathlib import Path
 
 import pytest
@@ -106,6 +109,67 @@ def test_reconstruct_key_rejects_wrong_half_sizes() -> None:
         crypto.reconstruct_key(b"\x00" * 8, b"\x00" * 16)
     with pytest.raises(ValueError):
         crypto.reconstruct_key(b"\x00" * 16, b"\x00" * 8)
+
+
+# ---------------------------------------------------------------------------
+# Payload format
+#
+# The fixed tokens were produced outside app.crypto (the v2 one with a
+# hand-written RFC 5869 HKDF), so a change to the derivation, its info string
+# or the prefix fails here instead of silently orphaning stored secrets.
+# ---------------------------------------------------------------------------
+
+_VECTOR_KEY = bytes(range(32))
+_V2_TOKEN = b"v2:gAAAAABlU_EAICEiIyQlJicoKSorLC0uL5JnHB8FdKuCQLc3fI2zuEskEnaZco2hoMZvmcg-6PcISFM1vpcyxYxZmKJjgXwXVA=="
+_LEGACY_TOKEN = b"gAAAAABlU_EAICEiIyQlJicoKSorLC0uL2lq5n9S98SXjQkucAvrigmvp0oGHc8ZUeRm096GeWRo32ZZL1Uy7CEtrl92l8JWNg=="
+
+
+def test_encrypt_writes_the_v2_format() -> None:
+    assert crypto.encrypt(b"secret", crypto.generate_key()).startswith(b"v2:")
+
+
+def test_decrypt_reads_fixed_v2_token() -> None:
+    assert crypto.decrypt(_V2_TOKEN, _VECTOR_KEY) == b"v2 secret"
+
+
+def test_decrypt_reads_fixed_legacy_token() -> None:
+    assert crypto.decrypt(_LEGACY_TOKEN, _VECTOR_KEY) == b"legacy secret"
+
+
+def test_payload_formats_are_not_interchangeable() -> None:
+    with pytest.raises(crypto.DecryptionError):
+        crypto.decrypt(_V2_TOKEN.removeprefix(b"v2:"), _VECTOR_KEY)
+    with pytest.raises(crypto.DecryptionError):
+        crypto.decrypt(b"v2:" + _LEGACY_TOKEN, _VECTOR_KEY)
+
+
+def test_server_half_alone_cannot_authenticate_a_payload() -> None:
+    """Re-sign an altered token using only what the database holds. If the
+    result is accepted, authentication does not depend on the client half."""
+    key = crypto.generate_key()
+    server_half, _ = crypto.split_key(key)
+    stored = crypto.encrypt(b"pay alice 100", key)
+    prefix = b"v2:" if stored.startswith(b"v2:") else b""
+    body = bytearray(base64.urlsafe_b64decode(stored.removeprefix(prefix))[:-32])
+    body[9] ^= 0x01  # first IV byte: flips one bit of the first plaintext byte
+    tag = hmac.new(server_half, bytes(body), hashlib.sha256).digest()
+    forged = prefix + base64.urlsafe_b64encode(bytes(body) + tag)
+    with pytest.raises(crypto.DecryptionError):
+        crypto.decrypt(forged, key)
+
+
+def test_wrong_client_halves_are_always_rejected() -> None:
+    """Hold the server half fixed, as a caller guessing the fragment does. One
+    wrong half is too few to be a reliable check."""
+    key = crypto.generate_key()
+    server_half, client_half = crypto.split_key(key)
+    ciphertext = crypto.encrypt(b"secret", key)
+    for i in range(3000):
+        guess = i.to_bytes(16, "big")
+        if guess == client_half:
+            continue
+        with pytest.raises(crypto.DecryptionError):
+            crypto.decrypt(ciphertext, crypto.reconstruct_key(server_half, guess))
 
 
 # ---------------------------------------------------------------------------

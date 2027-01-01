@@ -87,7 +87,7 @@ class RevealBody(BaseModel):
     key: str = Field(
         min_length=1,
         max_length=256,
-        description="Client half of the Fernet key (base64url).",
+        description="Client half of the split key (base64url).",
     )
     # 200 codepoints, NOT 200 UTF-16 code units. The reveal input in
     # landing.html deliberately omits maxlength (vs sender.html's create-
