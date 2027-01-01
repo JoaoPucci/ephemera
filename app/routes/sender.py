@@ -3,7 +3,6 @@
 import logging
 from typing import Any
 
-import bcrypt
 from fastapi import (
     APIRouter,
     Depends,
@@ -21,7 +20,6 @@ from starlette.datastructures import UploadFile
 
 from .. import analytics, crypto, models, security_log, validation
 from .. import auth as auth_mod
-from ..auth import BCRYPT_ROUNDS
 from ..config import Settings, get_settings
 from ..dependencies import (
     is_logged_in,
@@ -278,15 +276,9 @@ async def create_secret(  # noqa: C901
     key = crypto.generate_key()
     server_half, client_half = crypto.split_key(key)
     ciphertext = crypto.encrypt(plaintext, key)
-    # Use the project-wide bcrypt cost so a future bump to BCRYPT_ROUNDS
-    # applies here too (was silently pinned to the library default before).
-    passphrase_hash = (
-        bcrypt.hashpw(
-            passphrase.encode(), bcrypt.gensalt(rounds=BCRYPT_ROUNDS)
-        ).decode()
-        if passphrase
-        else None
-    )
+    # Shared with account passwords: same bcrypt cost, same handling of inputs
+    # over bcrypt's 72-byte limit.
+    passphrase_hash = auth_mod.hash_password(passphrase) if passphrase else None
 
     row = models.create_secret(
         user_id=user["id"],

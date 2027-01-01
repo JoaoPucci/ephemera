@@ -306,6 +306,67 @@ def test_reveal_with_correct_passphrase_succeeds(
     assert r.json()["content"] == "payload"
 
 
+@pytest.mark.parametrize(
+    "passphrase",
+    ["a" * 200, "秘" * 25, "🔑" * 200],
+    ids=["200-chars", "25-kanji", "200-emoji"],
+)
+def test_passphrase_over_72_bytes_protects_and_opens_a_secret(
+    client: TestClient, auth_headers: dict[str, str], passphrase: str
+) -> None:
+    secret = _create_text_secret(client, auth_headers, passphrase=passphrase)
+    token, client_half = _token_and_client_half(secret["url"])
+    url = f"/s/{token}/reveal"
+    headers = {"Origin": "http://testserver"}
+
+    almost = passphrase[:-1] + "b"
+    r = client.post(
+        url, json={"key": client_half, "passphrase": almost}, headers=headers
+    )
+    assert r.status_code == 401
+    r = client.post(
+        url, json={"key": client_half, "passphrase": passphrase}, headers=headers
+    )
+    assert r.status_code == 200
+
+
+def test_image_secret_accepts_passphrase_over_72_bytes(
+    client: TestClient, auth_headers: dict[str, str], sample_png_bytes: bytes
+) -> None:
+    r = client.post(
+        "/api/secrets",
+        files={"file": ("a.png", sample_png_bytes, "image/png")},
+        data={"expires_in": "3600", "passphrase": "a" * 200},
+        headers={k: v for k, v in auth_headers.items() if k != "Content-Type"},
+    )
+    assert r.status_code == 201, r.text
+    token, client_half = _token_and_client_half(r.json()["url"])
+    rv = client.post(
+        f"/s/{token}/reveal",
+        json={"key": client_half, "passphrase": "a" * 200},
+        headers={"Origin": "http://testserver"},
+    )
+    assert rv.status_code == 200
+
+
+def test_oversized_wrong_passphrase_counts_as_an_attempt(
+    client: TestClient, auth_headers: dict[str, str]
+) -> None:
+    from app import models
+
+    secret = _create_text_secret(client, auth_headers, passphrase="correct")
+    token, client_half = _token_and_client_half(secret["url"])
+    r = client.post(
+        f"/s/{token}/reveal",
+        json={"key": client_half, "passphrase": "a" * 200},
+        headers={"Origin": "http://testserver"},
+    )
+    assert r.status_code == 401
+    row = models.get_by_token(token)
+    assert row is not None
+    assert row["attempts"] == 1
+
+
 def test_reveal_burns_secret_after_too_many_failed_passphrase_attempts(
     client: TestClient, auth_headers: dict[str, str]
 ) -> None:
@@ -628,11 +689,9 @@ def test_property_unknown_token_returns_404(
     assert r.status_code == 404
 
 
-# Passphrase strategy: same printable-text shape as content, but
-# constrained to bcrypt's 72-byte input cap so we don't trip the
-# password-length boundary the unit suite documents in test_auth.
-_passphrase = st.text(min_size=1, max_size=72).filter(
-    lambda s: 0 < len(s.encode("utf-8")) <= 72
+# Passphrase strategy: any text up to the documented 200-character limit.
+_passphrase = st.one_of(
+    st.text(min_size=1, max_size=72), st.text(min_size=73, max_size=200)
 )
 
 
@@ -645,7 +704,7 @@ _passphrase = st.text(min_size=1, max_size=72).filter(
 def test_property_passphrase_protected_round_trips(
     client: TestClient, auth_headers: dict[str, str], passphrase: str, content: str
 ) -> None:
-    """For any (passphrase, content) pair within bcrypt's input cap,
+    """For any (passphrase, content) pair within the documented limits,
     minting with that passphrase and revealing with the same
     passphrase returns the original content. Pins the bcrypt verify
     pipeline against unicode-normalization / encoding edge cases the

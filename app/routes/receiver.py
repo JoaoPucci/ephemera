@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
 
 from .. import crypto, models, security_log, validation
+from ..auth import verify_password
 from ..config import Settings, get_settings
 from ..dependencies import verify_same_origin
 from ..errors import http_error
@@ -114,8 +115,6 @@ def reveal(
         raise http_error(400, "decryption_failed")
 
     if row["passphrase"] is not None:
-        import bcrypt
-
         # Defense-in-depth length check before bcrypt: Pydantic's
         # RevealBody.passphrase max_length=200 is the primary bound and 422s
         # at the framework boundary, so this guard rarely fires today. It
@@ -126,9 +125,7 @@ def reveal(
         # differentiate "your input was malformed" from "your input was
         # wrong".
         passphrase = body.passphrase or ""
-        if len(passphrase) > 200 or not bcrypt.checkpw(
-            passphrase.encode(), row["passphrase"].encode()
-        ):
+        if len(passphrase) > 200 or not verify_password(passphrase, row["passphrase"]):
             # Receiver-side audit events: secret_id + the attempts counter
             # is the abuse-detection signal. The receiver's IP is
             # deliberately NOT logged. Receivers are anonymous-by-design
